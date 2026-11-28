@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Кости — игра с друзьями</title>
+    <meta
+      name="description"
+      content="Онлайн игра Кости. Создайте лобби и пригласите друзей по коду."
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="grain"></div>
+    <main class="shell">
+      <header>
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span>кости</span>
+        </div>
+        <a class="rules-link" href="#rules">Как играть</a>
+      </header>
+      <section id="home" class="home">
+        <div class="hero">
+          <div class="hero-copy">
+            <span class="hero-kicker">Вечер. Друзья. Немного блефа.</span>
+            <h1>Всё решает<br /><em>следующий ход.</em></h1>
+            <p>Кости знаете только вы.<br />Поверят ли остальные?</p>
+          </div>
+          <div class="dice-scene">
+            <img
+              class="dice-still"
+              src="/dice-transparent.png"
+              alt="Три игровые кости цвета слоновой кости с утопленными чёрными точками"
+            />
+          </div>
+          <div class="hero-meta">
+            <span>2–8 игроков</span><span>Игра по коду</span
+            ><span>Без регистрации</span>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-heading">
+            <h2>За одним столом</h2>
+            <p>Создайте комнату или присоединитесь к друзьям.</p>
+          </div>
+          <div class="tabs">
+            <button class="tab active" data-tab="create">Новая игра</button
+            ><button class="tab" data-tab="join">По коду</button>
+          </div>
+          <div class="form" id="create">
+            <label
+              >Ваше имя<input
+                id="createName"
+                maxlength="20"
+                placeholder="Например, Саша"
+                autocomplete="nickname"
+            /></label>
+            <div class="lobby-options">
+              <label class="dice-setting"
+                >Кости на игрока <span id="diceValue">5</span
+                ><input id="diceCount" type="range" min="1" max="10" value="5"
+              /></label>
+              <div class="range-label"><span>1 кость</span><span>10 костей</span></div>
+              <label
+                >Мест за столом<select id="maxPlayers">
+                  <option value="2">2 игрока</option>
+                  <option value="3">3 игрока</option>
+                  <option value="4">4 игрока</option>
+                  <option value="5">5 игроков</option>
+                  <option value="6">6 игроков</option>
+                  <option value="7">7 игроков</option>
+                  <option value="8" selected>8 игроков</option>
+                </select></label
+              >
+            </div>
+            <div class="settings-card">
+              <label class="switch-row"
+                ><span>Единицы — джокеры</span
+                ><input id="wildOnes" type="checkbox" checked
+              /></label>
+            </div>
+            <button class="primary" id="createBtn">Создать комнату</button
+            ><small>После создания получите код для друзей</small>
+          </div>
+          <div class="form hidden" id="join">
+            <label
+              >Ваше имя<input
+                id="joinName"
+                maxlength="20"
+                placeholder="Например, Саша"
+                autocomplete="nickname" /></label
+            ><label
+              >Код комнаты<input
+                id="joinCode"
+                inputmode="numeric"
+                maxlength="6"
+                pattern="[1-9]{6}"
+                placeholder="123456" /></label
+            ><button class="primary" id="joinBtn">Присоединиться</button
+            ><small>Только цифры от 1 до 9</small>
+          </div>
+        </div>
+      </section>
+      <section id="game" class="game hidden">
+        <div class="game-top">
+          <div>
+            <span class="eyebrow">КОМНАТА</span>
+            <div class="room-code" id="roomCode"></div>
+          </div>
+          <div class="top-actions">
+            <button class="ghost" id="settingsBtn">Настройки</button
+            ><button class="ghost" id="copyBtn">Скопировать код</button>
+          </div>
+        </div>
+        <div class="room-settings hidden" id="roomSettings">
+          <h3>Настройки лобби</h3>
+          <p id="settingsHint"></p>
+          <div class="settings-grid">
+            <label
+              >КОСТЕЙ У ИГРОКА<input
+                id="roomDice"
+                type="number"
+                min="1"
+                max="10" /></label
+            ><label
+              >МАКСИМУМ ИГРОКОВ<input
+                id="roomMax"
+                type="number"
+                min="2"
+                max="8" /></label
+            ><label class="switch-row"
+              >Единицы — джокеры<input id="roomWild" type="checkbox"
+            /></label>
+          </div>
+          <button class="primary" id="saveSettings">Сохранить настройки</button>
+        </div>
+        <div class="table">
+          <div class="table-header">
+            <div>
+              <span class="eyebrow" id="phaseLabel">ОЖИДАНИЕ ИГРОКОВ</span>
+              <h2 id="phaseTitle">Собираем команду</h2>
+            </div>
+            <div class="round-badge" id="diceBadge"></div>
+          </div>
+          <div class="players" id="players"></div>
+          <div class="felt">
+            <div class="felt-inner">
+              <span class="felt-label" id="feltLabel">ВАШИ КОСТИ</span>
+              <div class="hand" id="hand"></div>
+              <div id="reveal" class="reveal hidden"></div>
+            </div>
+          </div>
+          <div class="action-area" id="actions"></div>
+        </div>
+        <div class="bottom">
+          <div>
+            <span class="eyebrow">ХОД ИГРЫ</span>
+            <div id="log" class="log"></div>
+          </div>
+          <button class="text-button" id="leaveBtn">Покинуть лобби</button>
+        </div>
+      </section>
+      <details class="room-settings rules-panel" id="rules">
+        <summary>Правила игры</summary>
+        <p>
+          Ставка относится ко всем костям за столом. В свой ход повысьте ставку или
+          нажмите «Не верю».
+        </p>
+        <p>
+          Обычная ставка: увеличьте количество или назовите более высокую грань при том
+          же количестве. При повышении количества можно выбрать любую грань, кроме
+          особых переходов на единицы и обратно.
+        </p>
+        <p>
+          Если единицы — джокеры: переход на единицы требует минимум половины прошлого
+          количества с округлением вверх. Например, 5 троек → 3 единицы. Переход с n
+          единиц на другую грань требует минимум 2n + 1: 3 единицы → 7 двоек. Ставку на
+          единицы повышают количеством. При подсчёте ставки на единицы учитывают только
+          единицы.
+        </p>
+        <p>
+          После «Не верю» открываются все кости. Если совпадений не меньше ставки, кость
+          теряет сомневавшийся; иначе — автор ставки. Проигравший начинает следующий
+          раунд. Если он выбыл, начинает следующий оставшийся игрок. Одна оставшаяся
+          кость не меняет правила. Побеждает последний игрок с костями.
+        </p>
+        <p>
+          Любой действующий игрок может объявить спецраунд кнопкой до первой ставки. На
+          всю комнату доступны два объявления за игру. В них единицы — отдельная обычная
+          грань: джокеры и специальные переходы ставок отключены. Следующий раунд снова
+          использует настройки лобби.
+        </p>
+        <p>
+          При отключённых джокерах единицы — обычная грань, специальные переходы не
+          действуют. Начинать раунд можно с любой грани.
+        </p>
+      </details>
+      <footer>
+        <span>кости</span><span>Хорошая компания. Непредсказуемая партия.</span>
+      </footer>
+    </main>
+    <div id="toast" class="toast hidden"></div>
+    <script type="module">
+      import * as rules from '/rules.js';
+      window.gameRules = rules;
+      for (const src of ['/dice-ui.js', '/app.js']) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = src;
+          script.onload = resolve;
+          script.onerror = reject;
+          document.body.append(script);
+        });
+      }
+    </script>
+  </body>
+</html>
