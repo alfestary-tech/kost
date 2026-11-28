@@ -1,5 +1,5 @@
 {
-  "name": "liars-dice",
+  "name": "kosti",
   "version": "1.0.0",
   "type": "module",
   "scripts": {
@@ -9,5 +9,8 @@
   },
   "devDependencies": {
     "prettier": "3.6.2"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

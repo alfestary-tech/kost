@@ -2,11 +2,12 @@ import { validBid } from './public/rules.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { randomInt, randomUUID } from 'node:crypto';
 
 const port = Number(process.env.PORT || 3000);
 const rooms = new Map();
-const root = path.resolve('public');
+const root = fileURLToPath(new URL('./public/', import.meta.url)).replace(/\/$/, '');
 const json = (res, status, data) => {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -173,6 +174,9 @@ function handle(room, id, action, data) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (req.method === 'GET' && url.pathname === '/healthz') {
+      return json(res, 200, { status: 'ok' });
+    }
     if (url.pathname.startsWith('/api/')) {
       if (req.method !== 'POST') return fail(res, 'Метод не поддерживается', 405);
       const data = await body(req),
@@ -266,4 +270,4 @@ setInterval(() => {
   for (const [c, r] of rooms)
     if (Date.now() - r.updated > 24 * 60 * 60 * 1000) rooms.delete(c);
 }, 60000).unref();
-server.listen(port, () => console.log(`Кости лжеца: http://localhost:${port}`));
+server.listen(port, () => console.log(`Кости: http://localhost:${port}`));
