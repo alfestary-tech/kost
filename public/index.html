@@ -14,10 +14,10 @@
     <div class="grain"></div>
     <main class="shell">
       <header>
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span
-          ><span>кости</span>
-        </div>
+        <a class="brand" href="/" aria-label="Кости — на главную">
+          <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="5" y="5" width="38" height="38" rx="10" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="15" cy="15" r="3" fill="currentColor"/><circle cx="33" cy="15" r="3" fill="currentColor"/><circle cx="24" cy="24" r="3" fill="currentColor"/><circle cx="15" cy="33" r="3" fill="currentColor"/><circle cx="33" cy="33" r="3" fill="currentColor"/></svg>
+          <span class="brand-name">кости</span>
+        </a>
         <a class="rules-link" href="#rules">Как играть</a>
       </header>
       <section id="home" class="home">
@@ -31,12 +31,11 @@
             <img
               class="dice-still"
               src="/dice-transparent.png"
+              width="1672"
+              height="939"
+              fetchpriority="high"
               alt="Три игровые кости цвета слоновой кости с утопленными чёрными точками"
             />
-          </div>
-          <div class="hero-meta">
-            <span>2–8 игроков</span><span>Игра по коду</span
-            ><span>Без регистрации</span>
           </div>
         </div>
         <div class="panel">
@@ -76,7 +75,7 @@
             </div>
             <div class="settings-card">
               <label class="switch-row"
-                ><span>Единицы — джокеры</span
+                ><span>Учитывать единицы</span
                 ><input id="wildOnes" type="checkbox" checked
               /></label>
             </div>
@@ -130,7 +129,7 @@
                 min="2"
                 max="8" /></label
             ><label class="switch-row"
-              >Единицы — джокеры<input id="roomWild" type="checkbox"
+              >Учитывать единицы<input id="roomWild" type="checkbox"
             /></label>
           </div>
           <button class="primary" id="saveSettings">Сохранить настройки</button>
@@ -168,9 +167,10 @@
           нажмите «Не верю».
         </p>
         <p>
-          Обычная ставка: увеличьте количество или назовите более высокую грань при том
-          же количестве. При повышении количества можно выбрать любую грань, кроме
-          особых переходов на единицы и обратно.
+          Обычная ставка: увеличьте количество, грань или оба значения. Ни количество,
+          ни грань понижать нельзя. Например, после трёх четвёрок можно назвать четыре
+          четвёрки, три пятёрки или три шестёрки, но нельзя четыре двойки. Исключение —
+          особые переходы на единицы и обратно при включённых джокерах.
         </p>
         <p>
           Если единицы — джокеры: переход на единицы требует минимум половины прошлого
@@ -187,9 +187,9 @@
         </p>
         <p>
           Любой действующий игрок может объявить спецраунд кнопкой до первой ставки. На
-          всю комнату доступны два объявления за игру. В них единицы — отдельная обычная
-          грань: джокеры и специальные переходы ставок отключены. Следующий раунд снова
-          использует настройки лобби.
+          всю комнату доступно одно объявление за игру. В нём единицы — отдельная
+          обычная грань: джокеры и специальные переходы ставок отключены. Следующий
+          раунд снова использует настройки лобби.
         </p>
         <p>
           При отключённых джокерах единицы — обычная грань, специальные переходы не
@@ -197,7 +197,7 @@
         </p>
       </details>
       <footer>
-        <span>кости</span><span>Хорошая компания. Непредсказуемая партия.</span>
+        <a class="brand brand-footer" href="/" aria-label="Кости — на главную"><svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="5" y="5" width="38" height="38" rx="10" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="15" cy="15" r="3" fill="currentColor"/><circle cx="33" cy="15" r="3" fill="currentColor"/><circle cx="24" cy="24" r="3" fill="currentColor"/><circle cx="15" cy="33" r="3" fill="currentColor"/><circle cx="33" cy="33" r="3" fill="currentColor"/></svg><span class="brand-name">кости</span></a><span>Хорошая компания. Непредсказуемая партия.</span>
       </footer>
     </main>
     <div id="toast" class="toast hidden"></div>

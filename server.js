@@ -26,13 +26,13 @@ const next = (room, id) => {
     if (p.dice.length) return p.id;
   }
 };
-const view = (room, id) => ({
+export const view = (room, id) => ({
   code: room.code,
   diceCount: room.diceCount,
   maxPlayers: room.maxPlayers,
   wildOnes: room.wildOnes,
   round: room.round || 1,
-  specialRemaining: 2 - (room.specialUsed || 0),
+  specialRemaining: Math.max(0, 1 - (room.specialUsed || 0)),
   specialRound: !!room.specialRound,
   status: room.status,
   host: room.host === id,
@@ -61,7 +61,14 @@ async function body(req) {
 function update(room) {
   room.updated = Date.now();
 }
-function handle(room, id, action, data) {
+export function authenticate(room, id, token) {
+  return (
+    typeof token === 'string' &&
+    token.length > 0 &&
+    room.players.some((p) => p.id === id && p.token === token)
+  );
+}
+export function handle(room, id, action, data) {
   const player = room.players.find((p) => p.id === id);
   if (!player) throw Error('Игрок не найден');
   player.seen = Date.now();
@@ -108,7 +115,7 @@ function handle(room, id, action, data) {
       !player.dice.length
     )
       throw Error('Спецраунд можно объявить только до первой ставки');
-    if ((room.specialUsed || 0) >= 2) throw Error('Оба спецраунда уже использованы');
+    if ((room.specialUsed || 0) >= 1) throw Error('Общий спецраунд уже использован');
     room.specialUsed = (room.specialUsed || 0) + 1;
     room.specialRound = true;
     room.log.push(`${player.name} объявил спецраунд. Единицы — обычная грань.`);
@@ -119,7 +126,7 @@ function handle(room, id, action, data) {
     const total = active(room).reduce((n, p) => n + p.dice.length, 0);
     if (!validBid(room.bid, count, face, room.wildOnes && !room.specialRound, total))
       throw Error(
-        'Недопустимая ставка: на единицы — половина с округлением вверх; с единиц — 2n + 1; иначе повысьте количество или грань',
+        'Недопустимая ставка: количество и грань нельзя понижать. Исключение для джокеров: на единицы — половина с округлением вверх; с единиц — 2n + 1.',
       );
     room.bid = { count, face, by: id };
     room.turn = next(room, id);
@@ -202,6 +209,7 @@ const server = http.createServer(async (req, res) => {
         do c = code();
         while (rooms.has(c));
         const id = randomUUID();
+        const token = randomUUID();
         const room = {
           code: c,
           diceCount,
@@ -212,14 +220,14 @@ const server = http.createServer(async (req, res) => {
           specialRound: false,
           host: id,
           status: 'waiting',
-          players: [{ id, name, dice: [], seen: Date.now() }],
+          players: [{ id, token, name, dice: [], seen: Date.now() }],
           turn: null,
           bid: null,
           log: [`${name} создал лобби`],
           updated: Date.now(),
         };
         rooms.set(c, room);
-        return json(res, 200, { id, ...view(room, id) });
+        return json(res, 200, { id, token, ...view(room, id) });
       }
       if (action === 'join') {
         const c = String(data.code || '');
@@ -232,13 +240,16 @@ const server = http.createServer(async (req, res) => {
         if (room.players.length >= room.maxPlayers) return fail(res, 'Лобби заполнено');
         if (!name) return fail(res, 'Введите имя');
         const id = randomUUID();
-        room.players.push({ id, name, dice: [], seen: Date.now() });
+        const token = randomUUID();
+        room.players.push({ id, token, name, dice: [], seen: Date.now() });
         room.log.push(`${name} присоединился`);
         update(room);
-        return json(res, 200, { id, ...view(room, id) });
+        return json(res, 200, { id, token, ...view(room, id) });
       }
       const room = rooms.get(String(data.code || ''));
       if (!room) return fail(res, 'Лобби не найдено', 404);
+      if (!authenticate(room, data.id, data.token))
+        return fail(res, 'Сессия игрока недействительна. Войдите в лобби заново.', 401);
       handle(room, String(data.id || ''), action, data);
       return json(res, 200, view(room, data.id));
     }
@@ -270,4 +281,9 @@ setInterval(() => {
   for (const [c, r] of rooms)
     if (Date.now() - r.updated > 24 * 60 * 60 * 1000) rooms.delete(c);
 }, 60000).unref();
-server.listen(port, () => console.log(`Кости: http://localhost:${port}`));
+if (
+  process.argv[1] &&
+  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
+) {
+  server.listen(port, () => console.log(`Кости: http://localhost:${port}`));
+}

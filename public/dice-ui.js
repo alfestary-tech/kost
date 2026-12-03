@@ -44,6 +44,13 @@ function bidPicker() {
       state.wildOnes && !state.specialRound,
       total,
     );
+  const minimumForFace = (f) =>
+    window.gameRules.minimumBidCount(
+      state.bid,
+      f,
+      state.wildOnes && !state.specialRound,
+      total,
+    );
   const box = document.createElement('div');
   box.className = 'bid-picker';
   const title = document.createElement('div');
@@ -71,13 +78,10 @@ function bidPicker() {
   const buttons = [];
   for (let n = minFace; n <= 6; n++) {
     const b = button('', 'face-choice', () => {
+      const minimum = minimumForFace(n);
+      if (minimum === null) return;
       face = n;
-      if (!allowed(count, face)) {
-        const minimum = Array.from({ length: total }, (_, i) => i + 1).find((v) =>
-          allowed(v, face),
-        );
-        if (minimum) count = minimum;
-      }
+      if (count < minimum) count = minimum;
       refresh();
     });
     b.setAttribute('aria-label', `Выбрать грань ${n}`);
@@ -92,23 +96,23 @@ function bidPicker() {
     run('bid', { count, face }),
   );
   function refresh() {
-    const valid = [];
-    for (let n = minFace; n <= 6; n++) if (allowed(count, n)) valid.push(n);
-    if (!valid.includes(face) && valid.length) face = valid[0];
     output.value = String(count);
     output.textContent = String(count);
-    minus.disabled = count <= 1;
+    minus.disabled = count <= (minimumForFace(face) ?? 1);
     plus.disabled = count >= total;
     buttons.forEach(([n, b]) => {
-      b.disabled = !Array.from({ length: total }, (_, i) => i + 1).some((v) =>
-        allowed(v, n),
-      );
+      const minimum = minimumForFace(n);
+      b.disabled = minimum === null;
+      b.title =
+        minimum === null
+          ? 'Эта грань недоступна'
+          : `Минимальное количество: ${minimum}`;
       b.setAttribute('aria-pressed', String(n === face));
     });
     submit.disabled = !allowed(count, face);
     summary.textContent = submit.disabled
-      ? 'Выше ставки нет — проверьте соперника.'
-      : `За столом не меньше ${count} костей с гранью ${face}${state.wildOnes && !state.specialRound && face !== 1 ? ' (включая единицы)' : ''}`;
+      ? 'Эта ставка недоступна — выберите другую грань или количество.'
+      : `За столом не меньше ${count} ${count % 10 === 1 && count % 100 !== 11 ? 'кости' : 'костей'} с гранью ${face}${state.wildOnes && !state.specialRound && face !== 1 ? ' (включая единицы)' : ''}`;
   }
   if (count > total) count = total;
   if (!allowed(count, face)) {

@@ -1,6 +1,34 @@
 const $ = (s) => document.querySelector(s);
-const faces = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+const faceWords = [
+  null,
+  ['единица', 'единицы', 'единиц'],
+  ['двойка', 'двойки', 'двоек'],
+  ['тройка', 'тройки', 'троек'],
+  ['четвёрка', 'четвёрки', 'четвёрок'],
+  ['пятёрка', 'пятёрки', 'пятёрок'],
+  ['шестёрка', 'шестёрки', 'шестёрок'],
+];
+function wordForm(count, forms) {
+  const lastTwo = count % 100;
+  if (lastTwo >= 11 && lastTwo <= 14) return forms[2];
+  const last = count % 10;
+  if (last === 1) return forms[0];
+  if (last >= 2 && last <= 4) return forms[1];
+  return forms[2];
+}
+function numberDie(value, matches) {
+  const die = document.createElement('span');
+  die.className = 'cube cube-number' + (matches ? ' is-match' : '');
+  die.textContent = String(value);
+  die.setAttribute('role', 'img');
+  die.setAttribute('aria-label', `Кость: ${value}${matches ? ' — подходит под ставку' : ''}`);
+  return die;
+}
 let session = JSON.parse(localStorage.getItem('liarsDiceSession') || 'null');
+if (session && !session.token) {
+  localStorage.removeItem('liarsDiceSession');
+  session = null;
+}
 let state = null;
 let busy = false;
 function toast(message) {
@@ -20,7 +48,11 @@ async function api(action, data = {}) {
   return result;
 }
 function save(result) {
-  session = { code: result.code, id: result.id || session?.id };
+  session = {
+    code: result.code,
+    id: result.id || session?.id,
+    token: result.token || session?.token,
+  };
   localStorage.setItem('liarsDiceSession', JSON.stringify(session));
   const changed =
     JSON.stringify({
@@ -110,9 +142,8 @@ function render() {
   if (!state) return;
   $('#home').classList.add('hidden');
   $('#game').classList.remove('hidden');
+  $('#game').dataset.phase = state.status;
   $('#roomCode').textContent = state.code;
-  $('#diceBadge').textContent =
-    `${state.diceCount} ${state.diceCount === 1 ? 'КОСТЬ' : 'КОСТЕЙ'} НА СТАРТЕ`;
   $('#settingsHint').textContent =
     state.host && state.status === 'waiting'
       ? 'Изменения доступны до начала игры.'
@@ -151,7 +182,7 @@ function render() {
       c.textContent =
         state.status === 'waiting'
           ? 'Готов к игре'
-          : `${p.count} ${p.count === 1 ? 'кость' : 'костей'}`;
+          : `${p.count} ${wordForm(p.count, ['кость', 'кости', 'костей'])}`;
       e.append(n, c);
       return e;
     }),
@@ -170,31 +201,69 @@ function render() {
     void $('#hand').offsetWidth;
     if (state.status === 'playing') $('#hand').classList.add('rolling');
   }
-  $('#feltLabel').textContent =
-    state.status === 'waiting' ? 'СКОРО БРОСИМ КОСТИ' : 'ВАШИ КОСТИ';
+  $('#hand').classList.toggle('hidden', !!state.reveal);
+  $('#feltLabel').textContent = state.reveal
+    ? 'ИТОГ ПРОВЕРКИ'
+    : state.status === 'waiting'
+      ? 'СКОРО БРОСИМ КОСТИ'
+      : 'ВАШИ КОСТИ';
   const reveal = $('#reveal');
   reveal.replaceChildren();
   reveal.classList.toggle('hidden', !state.reveal);
   if (state.reveal) {
     const r = state.reveal;
     const summary = document.createElement('div');
-    summary.innerHTML = `Ставка: <strong>${r.bid.count} × ${r.bid.face}</strong> · найдено: <strong>${r.actual}</strong><br>Теряет кость: <strong></strong>`;
-    summary.querySelector('strong:last-child').textContent = r.loser;
+    summary.className = 'reveal-summary';
+    for (const [label, value] of [
+      ['Ставка:', `${r.bid.count} ${wordForm(r.bid.count, faceWords[r.bid.face])}`],
+      ['На столе:', `${r.actual} ${wordForm(r.actual, ['штука', 'штуки', 'штук'])}`],
+    ]) {
+      const stat = document.createElement('div');
+      stat.className = 'reveal-stat';
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      const number = document.createElement('strong');
+      number.textContent = value;
+      stat.append(caption, number);
+      summary.append(stat);
+    }
+    const loser = document.createElement('p');
+    loser.className = 'reveal-loser';
+    loser.textContent = `Теряет кость: ${r.loser}`;
+    const hands = document.createElement('div');
+    hands.className = 'reveal-hands';
+    for (const hand of r.hands) {
+      const row = document.createElement('div');
+      row.className = 'reveal-row';
+      const name = document.createElement('span');
+      name.className = 'reveal-player';
+      name.textContent = hand.name;
+      const dice = document.createElement('div');
+      dice.className = 'reveal-dice';
+      dice.setAttribute('aria-label', `Кости игрока ${hand.name}`);
+      dice.append(
+        ...hand.dice.map((value) =>
+          numberDie(
+            value,
+            value === r.bid.face ||
+              (state.wildOnes && !state.specialRound && value === 1),
+          ),
+        ),
+      );
+      row.append(name, dice);
+      hands.append(row);
+    }
     reveal.append(
       summary,
-      ...r.hands.map((h) => {
-        const e = document.createElement('div');
-        e.className = 'reveal-row';
-        e.textContent = `${h.name}: ${h.dice.map((d) => faces[d]).join(' ')}`;
-        return e;
-      }),
+      loser,
+      hands,
     );
   }
   const actions = $('#actions');
   actions.replaceChildren();
   if (state.status === 'playing') {
     const special = button(
-      `✦ Спецраунд · осталось ${state.specialRemaining}/2`,
+      `✦ Спецраунд · осталось ${state.specialRemaining}/1`,
       'special-button',
       () => run('special'),
     );
@@ -203,12 +272,15 @@ function render() {
       state.specialRound ||
       state.specialRemaining <= 0 ||
       !state.hand.length;
-    special.title = 'До первой ставки, два раза на всю комнату';
+    special.title = 'До первой ставки, один раз на всю комнату';
     actions.append(special);
   }
   if (state.status === 'waiting') {
-    if (state.host)
-      actions.append(button('Начать игру', 'primary', () => run('start')));
+    if (state.host) {
+      const start = button('Начать игру', 'primary', () => run('start'));
+      start.disabled = state.players.length < 2;
+      actions.append(start);
+    }
     const hint = document.createElement('span');
     hint.className = 'hint';
     hint.textContent =

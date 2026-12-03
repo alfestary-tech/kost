@@ -15,5 +15,16 @@ export function validBid(previous, count, face, wildOnes, total) {
     if (previous.face !== 1 && face === 1)
       return count >= Math.ceil(previous.count / 2);
   }
-  return count > previous.count || (count === previous.count && face > previous.face);
+  return (
+    count >= previous.count &&
+    face >= previous.face &&
+    (count > previous.count || face > previous.face)
+  );
+}
+
+export function minimumBidCount(previous, face, wildOnes, total) {
+  for (let count = 1; count <= total; count++) {
+    if (validBid(previous, count, face, wildOnes, total)) return count;
+  }
+  return null;
 }
