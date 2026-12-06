@@ -329,7 +329,23 @@ small,.form small {
 }
 .top-actions {
   display:flex;
-  gap:10px
+  justify-content:flex-end;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-left:auto
+}
+.leave-button {
+  min-height:44px;
+  padding:10px 18px;
+  border:1px solid #8b3c37;
+  border-radius:9px;
+  background:#8b3c37;
+  color:#fffaf6;
+  font-size:13px;
+  font-weight:700
+}
+.leave-button:hover {
+  background:#71302d
 }
 .ghost,.text-button {
   min-height:44px;
@@ -403,14 +419,56 @@ small,.form small {
   border-color:#ad8060;
   background:#e2c9ad
 }
+.player-identity {
+  display:flex;
+  align-items:center;
+  gap:9px
+}
+.player-avatar {
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:30px;
+  height:30px;
+  border:1px solid #b69a7f;
+  border-radius:50%;
+  background:#fff8ee;
+  color:#704b32;
+  font-size:14px;
+  font-weight:700
+}
 .player .name {
   font-weight:700;
-  font-size:14px
+  font-size:14px;
+  overflow-wrap:anywhere
 }
 .player .count {
   color:#7b6556;
   font-size:12px;
   margin-top:3px
+}
+.player-controls {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin-top:9px
+}
+.player-action {
+  min-height:30px;
+  padding:4px 9px;
+  border:1px solid #bba58e;
+  border-radius:7px;
+  background:#fffaf4;
+  color:#674b3a;
+  font-size:11px
+}
+.player-kick {
+  border-color:#a45a52;
+  color:#8b3c37
+}
+.player-turn-skip {
+  margin-left:auto;
+  white-space:nowrap
 }
 .felt {
   display:grid;
@@ -685,9 +743,64 @@ small,.form small {
   outline:2px solid #f4ca80;
   outline-offset:2px
 }
+.cube-small.is-match {
+  outline:2px solid #f4ca80;
+  outline-offset:3px
+}
+.cube-hand-number {
+  --size:57px;
+  margin:6px;
+  font-size:30px
+}
+.special-face-picker {
+  width:100%;
+  padding:24px;
+  border:1px solid #d4bda5;
+  border-radius:14px;
+  background:#f4eadf;
+  text-align:center
+}
+.special-face-picker p {
+  margin:9px 0 20px;
+  color:var(--muted);
+  font-size:13px
+}
+.special-face-choices {
+  display:flex;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:9px
+}
 .bottom {
   align-items:flex-start;
   padding:25px 0
+}
+.dice-display {
+  flex:none;
+  text-align:right
+}
+.dice-display-options {
+  display:flex;
+  gap:3px;
+  margin-top:10px;
+  padding:4px;
+  border:1px solid #d2bca5;
+  border-radius:10px;
+  background:#eee2d5
+}
+.dice-display-options button {
+  min-height:34px;
+  padding:6px 12px;
+  border:0;
+  border-radius:7px;
+  background:transparent;
+  color:#765f4f;
+  cursor:pointer
+}
+.dice-display-options button[aria-pressed=true] {
+  background:#fff9f1;
+  color:#493324;
+  box-shadow:0 2px 6px #49332420
 }
 .log {
   color:#786756;
@@ -910,6 +1023,10 @@ footer span:first-child {
     --size:35px;
     font-size:21px
   }
+  .cube-hand-number {
+    --size:46px;
+    font-size:26px
+  }
   .face-choices {
     gap:5px
   }
@@ -926,6 +1043,9 @@ footer span:first-child {
   }
   .bottom {
     flex-direction:column
+  }
+  .dice-display {
+    text-align:left
   }
   .rules-panel,footer {
     margin-inline:20px

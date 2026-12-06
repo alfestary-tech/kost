@@ -29,14 +29,11 @@ function makeDie(value, small = false) {
 }
 function bidPicker() {
   const total = state.players.reduce((sum, p) => sum + p.count, 0),
-    minFace = 1;
-  let count = state.bid?.count || 1,
-    face = state.bid ? state.bid.face + 1 : minFace;
-  if (face > 6) {
-    count++;
-    face = minFace;
-  }
+    minFace = state.specialFace || 1;
+  let count = state.bid ? state.bid.count + 1 : 1,
+    face = state.bid?.face || minFace;
   const allowed = (n, f) =>
+    (!state.specialRound || f === state.specialFace) &&
     window.gameRules.validBid(
       state.bid,
       n,
@@ -45,7 +42,9 @@ function bidPicker() {
       total,
     );
   const minimumForFace = (f) =>
-    window.gameRules.minimumBidCount(
+    state.specialRound && f !== state.specialFace
+      ? null
+      : window.gameRules.minimumBidCount(
       state.bid,
       f,
       state.wildOnes && !state.specialRound,
@@ -55,7 +54,9 @@ function bidPicker() {
   box.className = 'bid-picker';
   const title = document.createElement('div');
   title.className = 'picker-title';
-  title.textContent = 'Ваша ставка';
+  title.textContent = state.specialRound
+    ? `Ставка на грань ${state.specialFace}`
+    : 'Ваша ставка';
   const stepper = document.createElement('div');
   stepper.className = 'stepper';
   const output = document.createElement('output');
@@ -76,7 +77,7 @@ function bidPicker() {
   choices.setAttribute('role', 'group');
   choices.setAttribute('aria-label', 'Выберите грань');
   const buttons = [];
-  for (let n = minFace; n <= 6; n++) {
+  for (let n = 1; n <= 6; n++) {
     const b = button('', 'face-choice', () => {
       const minimum = minimumForFace(n);
       if (minimum === null) return;
@@ -105,7 +106,7 @@ function bidPicker() {
       b.disabled = minimum === null;
       b.title =
         minimum === null
-          ? 'Эта грань недоступна'
+          ? state.specialRound ? 'В спецраунде выбрана другая грань' : 'Эта грань недоступна'
           : `Минимальное количество: ${minimum}`;
       b.setAttribute('aria-pressed', String(n === face));
     });
@@ -128,6 +129,24 @@ function bidPicker() {
   refresh();
   return box;
 }
+function specialFacePicker() {
+  const box = document.createElement('div');
+  box.className = 'special-face-picker';
+  const title = document.createElement('strong');
+  title.textContent = 'Выберите грань для спецраунда';
+  const hint = document.createElement('p');
+  hint.textContent = 'До конца раунда ставки повышают только количеством костей этой грани.';
+  const choices = document.createElement('div');
+  choices.className = 'special-face-choices';
+  for (let face = 1; face <= 6; face++) {
+    const choice = button('', 'face-choice', () => run('specialFace', { face }));
+    choice.setAttribute('aria-label', `Выбрать грань ${face} для спецраунда`);
+    choice.append(makeDie(face, true));
+    choices.append(choice);
+  }
+  box.append(title, hint, choices);
+  return box;
+}
 function announceSpecial() {
   document.querySelector('.special-announcement')?.remove();
   const overlay = document.createElement('div');
@@ -142,9 +161,9 @@ function announceSpecial() {
   const title = document.createElement('h2');
   title.textContent = 'СПЕЦРАУНД';
   const subtitle = document.createElement('p');
-  subtitle.textContent = 'Единицы играют за себя';
+  subtitle.textContent = 'Ходящий выбирает грань';
   const note = document.createElement('small');
-  note.textContent = 'Джокеры отключены до конца раунда';
+  note.textContent = 'Повышайте только количество выбранной грани';
   content.append(symbol, title, subtitle, note);
   overlay.append(content);
   document.body.append(overlay);

@@ -16,9 +16,9 @@ function wordForm(count, forms) {
   if (last >= 2 && last <= 4) return forms[1];
   return forms[2];
 }
-function numberDie(value, matches) {
+function numberDie(value, matches, large = false) {
   const die = document.createElement('span');
-  die.className = 'cube cube-number' + (matches ? ' is-match' : '');
+  die.className = 'cube cube-number' + (large ? ' cube-hand-number' : '') + (matches ? ' is-match' : '');
   die.textContent = String(value);
   die.setAttribute('role', 'img');
   die.setAttribute('aria-label', `Кость: ${value}${matches ? ' — подходит под ставку' : ''}`);
@@ -31,11 +31,19 @@ if (session && !session.token) {
 }
 let state = null;
 let busy = false;
-function toast(message) {
+let diceMode = localStorage.getItem('diceMode') === 'numbers' ? 'numbers' : 'dots';
+let toastTimer;
+function toast(message, duration = 3200) {
   const el = $('#toast');
   el.textContent = message;
   el.classList.remove('hidden');
-  setTimeout(() => el.classList.add('hidden'), 3200);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+}
+function sessionEnded(message) {
+  return message === 'Вас исключили из лобби' ||
+    message === 'Лобби не найдено' ||
+    message.startsWith('Сессия игрока недействительна');
 }
 async function api(action, data = {}) {
   const response = await fetch('/api/' + action, {
@@ -54,12 +62,7 @@ function save(result) {
     token: result.token || session?.token,
   };
   localStorage.setItem('liarsDiceSession', JSON.stringify(session));
-  const changed =
-    JSON.stringify({
-      ...state,
-      players: state?.players?.map(({ online, ...p }) => p),
-    }) !==
-    JSON.stringify({ ...result, players: result.players.map(({ online, ...p }) => p) });
+  const changed = JSON.stringify(state) !== JSON.stringify(result);
   const showSpecial =
     result.specialRound && (!state?.specialRound || state.round !== result.round);
   state = result;
@@ -72,10 +75,20 @@ async function run(action, data = {}) {
   try {
     save(await api(action, data));
   } catch (e) {
-    toast(e.message);
+    if (sessionEnded(e.message))
+      clearSession(e.message);
+    else toast(e.message);
   } finally {
     busy = false;
   }
+}
+function clearSession(message) {
+  localStorage.removeItem('liarsDiceSession');
+  session = null;
+  state = null;
+  $('#game').classList.add('hidden');
+  $('#home').classList.remove('hidden');
+  if (message) toast(message, message === 'Вас исключили из лобби' ? 6000 : 3200);
 }
 document.querySelectorAll('.tab').forEach(
   (button) =>
@@ -124,12 +137,17 @@ $('#saveSettings').onclick = () =>
     maxPlayers: Number($('#roomMax').value),
     wildOnes: $('#roomWild').checked,
   });
-$('#leaveBtn').onclick = () => {
-  localStorage.removeItem('liarsDiceSession');
-  session = null;
-  state = null;
-  $('#game').classList.add('hidden');
-  $('#home').classList.remove('hidden');
+$('#leaveBtn').onclick = async () => {
+  if (busy || !session) return;
+  busy = true;
+  try {
+    await api('leave');
+    clearSession();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    busy = false;
+  }
 };
 function button(label, cls, fn) {
   const b = document.createElement('button');
@@ -138,8 +156,17 @@ function button(label, cls, fn) {
   b.onclick = fn;
   return b;
 }
+function setDiceMode(mode) {
+  diceMode = mode;
+  localStorage.setItem('diceMode', mode);
+  render();
+}
+$('#diceDots').onclick = () => setDiceMode('dots');
+$('#diceNumbers').onclick = () => setDiceMode('numbers');
 function render() {
   if (!state) return;
+  $('#diceDots').setAttribute('aria-pressed', String(diceMode === 'dots'));
+  $('#diceNumbers').setAttribute('aria-pressed', String(diceMode === 'numbers'));
   $('#home').classList.add('hidden');
   $('#game').classList.remove('hidden');
   $('#game').dataset.phase = state.status;
@@ -151,7 +178,7 @@ function render() {
   for (const el of [$('#roomDice'), $('#roomMax'), $('#roomWild'), $('#saveSettings')])
     el.disabled = !(state.host && state.status === 'waiting');
   $('#diceBadge').textContent = state.specialRound
-    ? 'СПЕЦРАУНД · ЕДИНИЦЫ БЕЗ ДЖОКЕРА'
+    ? `СПЕЦРАУНД · ${state.specialFace ? `ГРАНЬ ${state.specialFace}` : 'ВЫБОР ГРАНИ'}`
     : `РАУНД ${state.round || 1}`;
   const myTurn = state.turn === state.me;
   const title = {
@@ -171,29 +198,58 @@ function render() {
     ...state.players.map((p) => {
       const e = document.createElement('div');
       e.className = 'player' + (p.id === state.turn ? ' turn' : '');
+      const identity = document.createElement('div');
+      identity.className = 'player-identity';
+      const avatar = document.createElement('span');
+      avatar.className = 'player-avatar';
+      avatar.setAttribute('aria-hidden', 'true');
+      avatar.textContent = p.name.trim().slice(0, 1).toUpperCase() || '•';
       const n = document.createElement('div');
       n.className = 'name';
       n.textContent =
         p.name +
+        (p.id === state.hostId ? ' · создатель' : '') +
         (p.id === state.me ? ' · вы' : '') +
         (p.id === state.turn ? ' · ходит' : '');
       const c = document.createElement('div');
       c.className = 'count';
       c.textContent =
         state.status === 'waiting'
-          ? 'Готов к игре'
-          : `${p.count} ${wordForm(p.count, ['кость', 'кости', 'костей'])}`;
-      e.append(n, c);
+          ? `${p.ready ? 'Готов' : 'Не готов'}${p.online ? '' : ' · нет связи'}`
+          : `${p.count} ${wordForm(p.count, ['кость', 'кости', 'костей'])}${p.online ? '' : ' · нет связи'}`;
+      identity.append(avatar, n);
+      e.append(identity, c);
+      if (state.host && state.status !== 'finished') {
+        const controls = document.createElement('div');
+        controls.className = 'player-controls';
+        if (p.id === state.turn && ['playing', 'reveal'].includes(state.status)) {
+          const skip = button('Пропустить', 'player-action player-turn-skip', () =>
+            run('hostSkip'),
+          );
+          skip.setAttribute('aria-label', `Пропустить ход игрока ${p.name}`);
+          skip.disabled = !state.players.some(
+            (other) => other.id !== p.id && other.count > 0 && other.online,
+          );
+          identity.append(skip);
+        }
+        if (p.id !== state.me)
+          controls.append(
+            button('Исключить', 'player-action player-kick', () =>
+              run('kick', { targetId: p.id }),
+            ),
+          );
+        if (controls.childElementCount) e.append(controls);
+      }
       return e;
     }),
   );
-  const handKey = JSON.stringify([state.code, state.round, state.hand]);
+  const handKey = JSON.stringify([state.code, state.round, state.hand, diceMode]);
   if ($('#hand').dataset.handKey !== handKey) {
     $('#hand').dataset.handKey = handKey;
     $('#hand').classList.remove('rolling');
     $('#hand').replaceChildren(
       ...state.hand.map((v, i) => {
-        const die = makeDie(v);
+        const die = diceMode === 'dots' ? makeDie(v) : numberDie(v, false, true);
         die.style.setProperty('--i', i);
         return die;
       }),
@@ -242,13 +298,15 @@ function render() {
       dice.className = 'reveal-dice';
       dice.setAttribute('aria-label', `Кости игрока ${hand.name}`);
       dice.append(
-        ...hand.dice.map((value) =>
-          numberDie(
-            value,
-            value === r.bid.face ||
-              (state.wildOnes && !state.specialRound && value === 1),
-          ),
-        ),
+        ...hand.dice.map((value) => {
+          const matches = value === r.bid.face ||
+            (state.wildOnes && !state.specialRound && value === 1);
+          const die = diceMode === 'dots'
+            ? makeDie(value, true)
+            : numberDie(value, matches);
+          if (matches) die.classList.add('is-match');
+          return die;
+        }),
       );
       row.append(name, dice);
       hands.append(row);
@@ -276,9 +334,15 @@ function render() {
     actions.append(special);
   }
   if (state.status === 'waiting') {
+    const me = state.players.find((p) => p.id === state.me);
+    actions.append(
+      button(me?.ready ? 'Отменить готовность' : 'Я готов', me?.ready ? 'ghost' : 'primary',
+        () => run('ready', { ready: !me?.ready })),
+    );
     if (state.host) {
       const start = button('Начать игру', 'primary', () => run('start'));
-      start.disabled = state.players.length < 2;
+      start.disabled =
+        state.players.length < 2 || state.players.some((p) => !p.ready || !p.online);
       actions.append(start);
     }
     const hint = document.createElement('span');
@@ -286,7 +350,11 @@ function render() {
     hint.textContent =
       state.players.length < 2
         ? 'Нужен хотя бы ещё один игрок'
-        : 'Пригласите друзей или начните игру';
+        : state.players.some((p) => !p.ready)
+          ? 'Начнём, когда все нажмут «Я готов»'
+          : state.players.some((p) => !p.online)
+            ? 'Ожидаем возвращения игрока'
+            : 'Все готовы — можно начинать';
     actions.append(hint);
   } else if (state.status === 'playing') {
     if (state.bid) {
@@ -296,19 +364,23 @@ function render() {
       actions.append(hint);
     }
     if (myTurn) {
-      actions.append(bidPicker());
+      actions.append(state.specialRound && !state.specialFace
+        ? specialFacePicker()
+        : bidPicker());
       if (state.bid)
         actions.append(button('Не верю', 'danger', () => run('challenge')));
     } else
       actions.append(
         Object.assign(document.createElement('span'), {
           className: 'hint',
-          textContent: 'Ожидаем ход другого игрока',
+          textContent: state.specialRound && !state.specialFace
+            ? 'Ходящий выбирает грань спецраунда'
+            : 'Ожидаем ход другого игрока',
         }),
       );
   } else if (state.status === 'reveal') {
     actions.append(
-      myTurn
+      state.hand.length
         ? button('Следующий раунд', 'primary', () => run('next'))
         : Object.assign(document.createElement('span'), {
             className: 'hint',
@@ -340,12 +412,7 @@ setInterval(async () => {
     const result = await api('state');
     if (!busy && session?.code === result.code) save(result);
   } catch (e) {
-    if (e.message === 'Лобби не найдено') {
-      localStorage.removeItem('liarsDiceSession');
-      session = null;
-      state = null;
-      $('#game').classList.add('hidden');
-      $('#home').classList.remove('hidden');
-    }
+    if (sessionEnded(e.message))
+      clearSession(e.message);
   }
 }, 1800);

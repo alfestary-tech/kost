@@ -7,6 +7,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 const port = Number(process.env.PORT || 3000);
 const rooms = new Map();
+const disconnectTimeout = 30_000;
+const onlineWindow = 15_000;
 const root = fileURLToPath(new URL('./public/', import.meta.url)).replace(/\/$/, '');
 const json = (res, status, data) => {
   res.writeHead(status, {
@@ -19,6 +21,7 @@ const fail = (res, message, status = 400) => json(res, status, { error: message 
 const code = () => Array.from({ length: 6 }, () => String(randomInt(1, 10))).join('');
 const roll = (n) => Array.from({ length: n }, () => randomInt(1, 7));
 const active = (room) => room.players.filter((p) => p.dice.length);
+const online = (player, now = Date.now()) => now - player.seen < onlineWindow;
 const next = (room, id) => {
   const start = room.players.findIndex((p) => p.id === id);
   for (let offset = 1; offset <= room.players.length; offset++) {
@@ -34,13 +37,16 @@ export const view = (room, id) => ({
   round: room.round || 1,
   specialRemaining: Math.max(0, 1 - (room.specialUsed || 0)),
   specialRound: !!room.specialRound,
+  specialFace: room.specialFace || null,
   status: room.status,
   host: room.host === id,
+  hostId: room.host,
   players: room.players.map((p) => ({
     id: p.id,
     name: p.name,
     count: p.dice.length,
-    online: Date.now() - p.seen < 15000,
+    online: online(p),
+    ready: !!p.ready,
   })),
   me: id,
   hand: room.players.find((p) => p.id === id)?.dice || [],
@@ -61,6 +67,91 @@ async function body(req) {
 function update(room) {
   room.updated = Date.now();
 }
+function beginRound(room, turn, message, now = Date.now()) {
+  room.players.forEach((p) => {
+    if (p.dice.length) p.dice = roll(p.dice.length);
+  });
+  room.round = (room.round || 1) + 1;
+  room.specialRound = false;
+  room.specialFace = null;
+  room.status = 'playing';
+  room.turn = turn;
+  room.turnSince = now;
+  room.bid = null;
+  room.reveal = null;
+  room.log.push(message);
+  update(room);
+}
+export function removePlayer(room, targetId, reason = 'left') {
+  const index = room.players.findIndex((p) => p.id === targetId);
+  if (index < 0) throw Error('Игрок не найден');
+  const [removed] = room.players.splice(index, 1);
+  if (reason === 'kicked') {
+    room.kickedSessions ??= new Map();
+    room.kickedSessions.set(removed.id, removed.token);
+  }
+  if (room.host === targetId) room.host = room.players[0]?.id || null;
+  room.log.push(
+    reason === 'kicked'
+      ? `${removed.name} исключён создателем комнаты`
+      : `${removed.name} покинул комнату`,
+  );
+  if (room.status !== 'waiting' && room.status !== 'finished' && removed.dice.length) {
+    const remaining = active(room);
+    if (remaining.length <= 1) {
+      room.status = 'finished';
+      room.winner = remaining[0]?.name || null;
+      room.turn = null;
+      room.bid = null;
+      room.reveal = null;
+    } else {
+      const starter = room.players[index % room.players.length];
+      beginRound(room, starter.dice.length ? starter.id : remaining[0].id,
+        'Состав изменился — новый раунд');
+    }
+  } else if (room.turn === targetId) {
+    room.turn = active(room)[0]?.id || null;
+    room.turnSince = Date.now();
+  }
+  update(room);
+}
+export function assignTurn(room, targetId, message, now = Date.now()) {
+  if (!['playing', 'reveal'].includes(room.status))
+    throw Error('Сейчас нельзя передать ход');
+  const target = room.players.find((p) => p.id === targetId);
+  if (!target?.dice.length || !online(target, now))
+    throw Error('Ход можно передать только подключённому игроку');
+  if (targetId === room.turn) throw Error('Это уже ход выбранного игрока');
+  if (room.status === 'playing' && room.bid?.by === targetId) {
+    beginRound(room, targetId, `${message}. Начался новый раунд`, now);
+  } else {
+    room.turn = targetId;
+    room.turnSince = now;
+    room.log.push(message);
+    update(room);
+  }
+}
+export function skipDisconnectedTurn(room, now = Date.now()) {
+  if (!['playing', 'reveal'].includes(room.status) || !room.turn) return false;
+  const current = room.players.find((p) => p.id === room.turn);
+  if (
+    !current ||
+    now - current.seen < disconnectTimeout ||
+    now - (room.turnSince || room.updated || now) < disconnectTimeout
+  ) return false;
+  const start = room.players.findIndex((p) => p.id === current.id);
+  let replacement = null;
+  for (let offset = 1; offset < room.players.length; offset++) {
+    const candidate = room.players[(start + offset) % room.players.length];
+    if (candidate.dice.length && online(candidate, now)) {
+      replacement = candidate;
+      break;
+    }
+  }
+  if (!replacement) return false;
+  assignTurn(room, replacement.id, `${current.name} не вернулся — ход пропущен`, now);
+  return true;
+}
 export function authenticate(room, id, token) {
   return (
     typeof token === 'string' &&
@@ -73,6 +164,37 @@ export function handle(room, id, action, data) {
   if (!player) throw Error('Игрок не найден');
   player.seen = Date.now();
   if (action === 'state') return;
+  if (action === 'ready') {
+    if (room.status !== 'waiting' || typeof data.ready !== 'boolean')
+      throw Error('Готовность можно менять только в лобби');
+    player.ready = data.ready;
+    room.log.push(`${player.name} ${player.ready ? 'готов к игре' : 'отменил готовность'}`);
+    update(room);
+    return;
+  }
+  if (action === 'kick') {
+    if (room.host !== id || data.targetId === id)
+      throw Error('Исключать других игроков может только создатель комнаты');
+    removePlayer(room, String(data.targetId || ''), 'kicked');
+    return;
+  }
+  if (action === 'hostSkip') {
+    if (room.host !== id || !['playing', 'reveal'].includes(room.status))
+      throw Error('Пропустить ход может только создатель во время игры');
+    const start = room.players.findIndex((p) => p.id === room.turn);
+    let target = null;
+    for (let offset = 1; offset < room.players.length; offset++) {
+      const candidate = room.players[(start + offset) % room.players.length];
+      if (candidate.dice.length && online(candidate)) {
+        target = candidate;
+        break;
+      }
+    }
+    if (!target) throw Error('Нет другого подключённого игрока');
+    const currentName = room.players[start]?.name || 'Игрок';
+    assignTurn(room, target.id, `Создатель пропустил ход игрока ${currentName}`);
+    return;
+  }
   if (action === 'settings') {
     if (room.host !== id || room.status !== 'waiting')
       throw Error('Настройки меняет капитан до начала игры');
@@ -92,18 +214,26 @@ export function handle(room, id, action, data) {
     room.diceCount = diceCount;
     room.maxPlayers = maxPlayers;
     room.wildOnes = data.wildOnes;
+    room.players.forEach((p) => (p.ready = false));
     room.log.push('Капитан обновил настройки');
     update(room);
     return;
   }
   if (action === 'start') {
-    if (room.host !== id || room.status !== 'waiting' || room.players.length < 2)
-      throw Error('Начать игру может капитан, когда игроков не меньше двух');
+    if (
+      room.host !== id ||
+      room.status !== 'waiting' ||
+      room.players.length < 2 ||
+      room.players.some((p) => !p.ready || !online(p))
+    )
+      throw Error('Начать игру можно, когда все игроки нажали «Я готов»');
     room.round = 1;
     room.specialRound = false;
+    room.specialFace = null;
     room.status = 'playing';
     room.players.forEach((p) => (p.dice = roll(room.diceCount)));
     room.turn = room.host;
+    room.turnSince = Date.now();
     room.bid = null;
     room.reveal = null;
     room.log.push('Игра началась');
@@ -118,18 +248,37 @@ export function handle(room, id, action, data) {
     if ((room.specialUsed || 0) >= 1) throw Error('Общий спецраунд уже использован');
     room.specialUsed = (room.specialUsed || 0) + 1;
     room.specialRound = true;
-    room.log.push(`${player.name} объявил спецраунд. Единицы — обычная грань.`);
+    room.specialFace = null;
+    room.log.push(`${player.name} объявил спецраунд. Ходящий выбирает грань.`);
+  } else if (action === 'specialFace') {
+    const face = Number(data.face);
+    if (
+      room.status !== 'playing' ||
+      !room.specialRound ||
+      room.specialFace !== null ||
+      room.turn !== id ||
+      room.bid ||
+      !Number.isInteger(face) ||
+      face < 1 ||
+      face > 6
+    )
+      throw Error('Грань спецраунда выбирает ходящий игрок до первой ставки');
+    room.specialFace = face;
+    room.log.push(`${player.name} выбрал грань ${face} для спецраунда`);
   } else if (action === 'bid') {
     if (room.status !== 'playing' || room.turn !== id) throw Error('Сейчас не ваш ход');
     const count = Number(data.count),
       face = Number(data.face);
     const total = active(room).reduce((n, p) => n + p.dice.length, 0);
+    if (room.specialRound && face !== room.specialFace)
+      throw Error('В спецраунде можно повышать только выбранную грань');
     if (!validBid(room.bid, count, face, room.wildOnes && !room.specialRound, total))
       throw Error(
         'Недопустимая ставка: количество и грань нельзя понижать. Исключение для джокеров: на единицы — половина с округлением вверх; с единиц — 2n + 1.',
       );
     room.bid = { count, face, by: id };
     room.turn = next(room, id);
+    room.turnSince = Date.now();
     room.log.push(`${player.name}: ${count} × ${face}`);
     room.reveal = null;
   } else if (action === 'challenge') {
@@ -159,22 +308,14 @@ export function handle(room, id, action, data) {
       room.turn = null;
     } else {
       room.turn = loser.dice.length ? loser.id : next(room, loser.id);
+      room.turnSince = Date.now();
       room.bid = null;
       room.status = 'reveal';
     }
   } else if (action === 'next') {
-    if (room.status !== 'reveal' || room.turn !== id)
-      throw Error('Следующий раунд начинает проигравший');
-    room.players.forEach((p) => {
-      if (p.dice.length) p.dice = roll(p.dice.length);
-    });
-    room.round = (room.round || 1) + 1;
-    room.specialRound = false;
-    room.status = 'playing';
-    room.reveal = null;
-    room.log.push(
-      room.specialRound ? 'Спецраунд: единицы — обычная грань' : 'Новый раунд',
-    );
+    if (room.status !== 'reveal' || !player.dice.length)
+      throw Error('Следующий раунд может запустить действующий игрок');
+    beginRound(room, room.turn, 'Новый раунд');
   } else throw Error('Неизвестное действие');
   update(room);
 }
@@ -218,9 +359,10 @@ const server = http.createServer(async (req, res) => {
           specialUsed: 0,
           round: 1,
           specialRound: false,
+          specialFace: null,
           host: id,
           status: 'waiting',
-          players: [{ id, token, name, dice: [], seen: Date.now() }],
+          players: [{ id, token, name, dice: [], ready: false, seen: Date.now() }],
           turn: null,
           bid: null,
           log: [`${name} создал лобби`],
@@ -241,15 +383,27 @@ const server = http.createServer(async (req, res) => {
         if (!name) return fail(res, 'Введите имя');
         const id = randomUUID();
         const token = randomUUID();
-        room.players.push({ id, token, name, dice: [], seen: Date.now() });
+        room.players.push({ id, token, name, dice: [], ready: false, seen: Date.now() });
         room.log.push(`${name} присоединился`);
         update(room);
         return json(res, 200, { id, token, ...view(room, id) });
       }
       const room = rooms.get(String(data.code || ''));
       if (!room) return fail(res, 'Лобби не найдено', 404);
-      if (!authenticate(room, data.id, data.token))
+      if (!authenticate(room, data.id, data.token)) {
+        if (
+          room.kickedSessions?.has(data.id) &&
+          room.kickedSessions.get(data.id) === data.token
+        )
+          return fail(res, 'Вас исключили из лобби', 403);
         return fail(res, 'Сессия игрока недействительна. Войдите в лобби заново.', 401);
+      }
+      skipDisconnectedTurn(room);
+      if (action === 'leave') {
+        removePlayer(room, data.id);
+        if (!room.players.length) rooms.delete(room.code);
+        return json(res, 200, { left: true });
+      }
       handle(room, String(data.id || ''), action, data);
       return json(res, 200, view(room, data.id));
     }
@@ -280,7 +434,8 @@ const server = http.createServer(async (req, res) => {
 setInterval(() => {
   for (const [c, r] of rooms)
     if (Date.now() - r.updated > 24 * 60 * 60 * 1000) rooms.delete(c);
-}, 60000).unref();
+    else skipDisconnectedTurn(r);
+}, 2000).unref();
 if (
   process.argv[1] &&
   fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
