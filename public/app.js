@@ -31,6 +31,9 @@ if (session && !session.token) {
 }
 let state = null;
 let busy = false;
+let chatOpen = false;
+let chatRenderKey = '';
+let lastReadChatId = 0;
 let diceMode = localStorage.getItem('diceMode') === 'numbers' ? 'numbers' : 'dots';
 let toastTimer;
 function toast(message, duration = 3200) {
@@ -56,36 +59,48 @@ async function api(action, data = {}) {
   return result;
 }
 function save(result) {
+  if (!state || state.code !== result.code)
+    lastReadChatId = result.chat?.at(-1)?.id || 0;
+  if (chatOpen || window.innerWidth > 1100)
+    lastReadChatId = result.chat?.at(-1)?.id || lastReadChatId;
   session = {
     code: result.code,
     id: result.id || session?.id,
     token: result.token || session?.token,
   };
   localStorage.setItem('liarsDiceSession', JSON.stringify(session));
-  const changed = JSON.stringify(state) !== JSON.stringify(result);
+  const withoutChat = ({ chat, ...gameState }) => gameState;
+  const changed = !state ||
+    JSON.stringify(withoutChat(state)) !== JSON.stringify(withoutChat(result));
   const showSpecial =
     result.specialRound && (!state?.specialRound || state.round !== result.round);
   state = result;
   if (changed) render();
+  else renderChat();
   if (showSpecial) announceSpecial();
 }
 async function run(action, data = {}) {
-  if (busy) return;
+  if (busy) return false;
   busy = true;
   try {
     save(await api(action, data));
+    return true;
   } catch (e) {
     if (sessionEnded(e.message))
       clearSession(e.message);
     else toast(e.message);
+    return false;
   } finally {
     busy = false;
   }
 }
 function clearSession(message) {
+  closeChat(false);
   localStorage.removeItem('liarsDiceSession');
   session = null;
   state = null;
+  chatRenderKey = '';
+  lastReadChatId = 0;
   $('#game').classList.add('hidden');
   $('#home').classList.remove('hidden');
   if (message) toast(message, message === 'Вас исключили из лобби' ? 6000 : 3200);
@@ -163,6 +178,88 @@ function setDiceMode(mode) {
 }
 $('#diceDots').onclick = () => setDiceMode('dots');
 $('#diceNumbers').onclick = () => setDiceMode('numbers');
+function closeChat(restoreFocus = true) {
+  chatOpen = false;
+  $('#chatPanel').classList.remove('is-open');
+  $('#chatBackdrop').classList.remove('is-open');
+  $('#chatPanel').removeAttribute('role');
+  $('#chatPanel').removeAttribute('aria-modal');
+  $('#chatToggle').setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('chat-open');
+  if (restoreFocus && window.innerWidth <= 1100) $('#chatToggle').focus();
+}
+function openChat() {
+  chatOpen = true;
+  $('#chatPanel').classList.add('is-open');
+  $('#chatBackdrop').classList.add('is-open');
+  $('#chatPanel').setAttribute('role', 'dialog');
+  $('#chatPanel').setAttribute('aria-modal', 'true');
+  $('#chatToggle').setAttribute('aria-expanded', 'true');
+  document.body.classList.add('chat-open');
+  lastReadChatId = state?.chat?.at(-1)?.id || lastReadChatId;
+  renderChat();
+  $('#chatInput').focus();
+}
+$('#chatToggle').onclick = openChat;
+$('#chatClose').onclick = () => closeChat();
+$('#chatBackdrop').onclick = () => closeChat();
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && chatOpen) closeChat();
+});
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 1100 && chatOpen) closeChat(false);
+});
+$('#chatForm').onsubmit = async (event) => {
+  event.preventDefault();
+  const input = $('#chatInput');
+  const message = input.value.trim();
+  if (!message) return;
+  if (await run('chat', { message })) input.value = '';
+};
+function renderChat() {
+  if (!state) return;
+  const messages = state.chat || [];
+  const key = JSON.stringify(messages);
+  if (key !== chatRenderKey) {
+    const list = $('#chatMessages');
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 70;
+    list.replaceChildren();
+    if (!messages.length) {
+      const empty = document.createElement('p');
+      empty.className = 'chat-empty';
+      empty.textContent = 'Пока тихо. Напишите первым.';
+      list.append(empty);
+    }
+    for (const message of messages) {
+      const item = document.createElement('div');
+      item.className = 'chat-message' + (message.from === state.me ? ' mine' : '');
+      const meta = document.createElement('div');
+      meta.className = 'chat-message-meta';
+      const name = document.createElement('strong');
+      name.textContent = message.from === state.me ? 'Вы' : message.name;
+      const time = document.createElement('time');
+      time.dateTime = new Date(message.at).toISOString();
+      time.textContent = new Date(message.at).toLocaleTimeString('ru-RU', {
+        hour: '2-digit', minute: '2-digit',
+      });
+      const body = document.createElement('p');
+      body.textContent = message.message;
+      meta.append(name, time);
+      item.append(meta, body);
+      list.append(item);
+    }
+    if (atBottom || !chatRenderKey) list.scrollTop = list.scrollHeight;
+    chatRenderKey = key;
+  }
+  const unread = window.innerWidth > 1100 || chatOpen
+    ? 0
+    : messages.filter((message) => message.id > lastReadChatId && message.from !== state.me).length;
+  $('#chatUnread').textContent = String(unread);
+  $('#chatUnread').classList.toggle('hidden', unread === 0);
+  $('#chatToggle').setAttribute('aria-label', unread
+    ? `Открыть чат, новых сообщений: ${unread}`
+    : 'Открыть чат');
+}
 function render() {
   if (!state) return;
   $('#diceDots').setAttribute('aria-pressed', String(diceMode === 'dots'));
@@ -400,10 +497,22 @@ function render() {
       .reverse()
       .map((t) => {
         const e = document.createElement('div');
-        e.textContent = t;
+        const bid = t.match(/^(.+): (\d+) × ([1-6])$/);
+        if (bid) {
+          e.className = 'log-bid';
+          e.append(document.createTextNode(`${bid[1]}: ${bid[2]} × `));
+          const die = diceMode === 'dots'
+            ? makeDie(Number(bid[3]), true)
+            : numberDie(Number(bid[3]), false);
+          die.classList.add('log-die');
+          e.append(die);
+        } else {
+          e.textContent = t;
+        }
         return e;
       }),
   );
+  renderChat();
 }
 if (session) run('state');
 setInterval(async () => {

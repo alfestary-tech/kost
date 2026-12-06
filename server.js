@@ -52,9 +52,10 @@ export const view = (room, id) => ({
   hand: room.players.find((p) => p.id === id)?.dice || [],
   turn: room.turn,
   bid: room.bid,
-  log: room.log.slice(-8),
+  log: room.log.slice(-100),
   reveal: room.reveal,
   winner: room.winner,
+  chat: room.chat || [],
 });
 async function body(req) {
   let s = '';
@@ -164,6 +165,26 @@ export function handle(room, id, action, data) {
   if (!player) throw Error('Игрок не найден');
   player.seen = Date.now();
   if (action === 'state') return;
+  if (action === 'chat') {
+    const message = String(data.message || '').trim().replace(/\s+/g, ' ');
+    if (!message || message.length > 240)
+      throw Error('Сообщение должно содержать от 1 до 240 символов');
+    if (Date.now() - (player.lastChatAt || 0) < 800)
+      throw Error('Подождите немного перед следующим сообщением');
+    player.lastChatAt = Date.now();
+    room.chat ??= [];
+    room.chatId = (room.chatId || 0) + 1;
+    room.chat.push({
+      id: room.chatId,
+      from: id,
+      name: player.name,
+      message,
+      at: Date.now(),
+    });
+    room.chat = room.chat.slice(-100);
+    update(room);
+    return;
+  }
   if (action === 'ready') {
     if (room.status !== 'waiting' || typeof data.ready !== 'boolean')
       throw Error('Готовность можно менять только в лобби');
@@ -366,6 +387,8 @@ const server = http.createServer(async (req, res) => {
           turn: null,
           bid: null,
           log: [`${name} создал лобби`],
+          chat: [],
+          chatId: 0,
           updated: Date.now(),
         };
         rooms.set(c, room);

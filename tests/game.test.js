@@ -157,3 +157,18 @@ test('Public state does not expose tokens or opponent hands', () => {
   assert.equal(authenticate(r, 'a', 'secret-b'), false);
   assert.equal(authenticate(r, 'a', undefined), false);
 });
+test('Room chat is shared, bounded and validates messages', () => {
+  const r = room();
+  r.status = 'waiting';
+  assert.throws(() => handle(r, 'a', 'chat', { message: '   ' }));
+  assert.throws(() => handle(r, 'a', 'chat', { message: 'x'.repeat(241) }));
+  handle(r, 'a', 'chat', { message: '  Привет   всем  ' });
+  assert.equal(view(r, 'b').chat[0].message, 'Привет всем');
+  assert.equal(view(r, 'b').chat[0].name, 'A');
+  assert.throws(() => handle(r, 'a', 'chat', { message: 'Слишком быстро' }));
+  r.players[0].lastChatAt = 0;
+  r.chat = Array.from({ length: 100 }, (_, index) => ({ id: index + 2 }));
+  handle(r, 'a', 'chat', { message: 'Последнее' });
+  assert.equal(r.chat.length, 100);
+  assert.equal(r.chat.at(-1).message, 'Последнее');
+});

@@ -135,36 +135,55 @@
           </div>
           <button class="primary" id="saveSettings">Сохранить настройки</button>
         </div>
-        <div class="table">
-          <div class="table-header">
-            <div>
-              <span class="eyebrow" id="phaseLabel">ОЖИДАНИЕ ИГРОКОВ</span>
-              <h2 id="phaseTitle">Собираем команду</h2>
+        <div class="game-layout">
+          <div class="game-main">
+            <div class="table">
+              <div class="table-header">
+                <div>
+                  <span class="eyebrow" id="phaseLabel">ОЖИДАНИЕ ИГРОКОВ</span>
+                  <h2 id="phaseTitle">Собираем команду</h2>
+                </div>
+                <div class="round-tools">
+                  <div class="round-badge" id="diceBadge"></div>
+                  <button class="chat-toggle" id="chatToggle" type="button" aria-controls="chatPanel" aria-expanded="false">Чат <span id="chatUnread" class="chat-unread hidden"></span></button>
+                </div>
+              </div>
+              <div class="players" id="players"></div>
+              <div class="felt">
+                <div class="felt-inner">
+                  <span class="felt-label" id="feltLabel">ВАШИ КОСТИ</span>
+                  <div class="hand" id="hand"></div>
+                  <div id="reveal" class="reveal hidden"></div>
+                </div>
+              </div>
+              <div class="action-area" id="actions"></div>
             </div>
-            <div class="round-badge" id="diceBadge"></div>
-          </div>
-          <div class="players" id="players"></div>
-          <div class="felt">
-            <div class="felt-inner">
-              <span class="felt-label" id="feltLabel">ВАШИ КОСТИ</span>
-              <div class="hand" id="hand"></div>
-              <div id="reveal" class="reveal hidden"></div>
+            <div class="bottom">
+              <div>
+                <span class="eyebrow">ХОД ИГРЫ</span>
+                <div id="log" class="log" role="log" aria-label="История ходов"></div>
+              </div>
+              <div class="dice-display">
+                <span class="eyebrow">ВИД КОСТЕЙ</span>
+                <div class="dice-display-options" role="group" aria-label="Отображение костей на столе">
+                  <button id="diceDots" type="button" aria-pressed="true">Точки</button>
+                  <button id="diceNumbers" type="button" aria-pressed="false">Цифры</button>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="action-area" id="actions"></div>
-        </div>
-        <div class="bottom">
-          <div>
-            <span class="eyebrow">ХОД ИГРЫ</span>
-            <div id="log" class="log"></div>
-          </div>
-          <div class="dice-display">
-            <span class="eyebrow">ВИД КОСТЕЙ</span>
-            <div class="dice-display-options" role="group" aria-label="Отображение костей на столе">
-              <button id="diceDots" type="button" aria-pressed="true">Точки</button>
-              <button id="diceNumbers" type="button" aria-pressed="false">Цифры</button>
+          <div class="chat-backdrop" id="chatBackdrop"></div>
+          <aside class="chat-panel" id="chatPanel" aria-label="Чат комнаты">
+            <div class="chat-header">
+              <div><span class="eyebrow">РАЗГОВОР ЗА СТОЛОМ</span><h3>Чат комнаты</h3></div>
+              <button id="chatClose" class="chat-close" type="button" aria-label="Закрыть чат">×</button>
             </div>
-          </div>
+            <div class="chat-messages" id="chatMessages" role="log" aria-label="Сообщения комнаты" aria-live="polite"></div>
+            <form class="chat-form" id="chatForm">
+              <input id="chatInput" type="text" maxlength="240" autocomplete="off" placeholder="Напишите сообщение" aria-label="Сообщение в чат" />
+              <button class="primary" type="submit">Отправить</button>
+            </form>
+          </aside>
         </div>
       </section>
       <details class="room-settings rules-panel" id="rules">

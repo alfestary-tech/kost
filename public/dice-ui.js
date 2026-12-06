@@ -82,7 +82,7 @@ function bidPicker() {
       const minimum = minimumForFace(n);
       if (minimum === null) return;
       face = n;
-      if (count < minimum) count = minimum;
+      count = minimum;
       refresh();
     });
     b.setAttribute('aria-label', `Выбрать грань ${n}`);
